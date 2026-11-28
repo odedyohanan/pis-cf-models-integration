@@ -110,8 +110,10 @@ def _window_words(tel: dict) -> str:
     over = " (ABOVE the SLO)" if a.get("p99_valid", True) and a["p99_ms"] > SLO_P99_MS else ""
     busy = [i for i, u in enumerate(tel["cpu_util"]) if u >= 0.95]
     return (f"At t={_r(tel['t'])} s: A gets {_r(a['rate'])} requests/s, p99 latency {p99}{over}, "
-            f"{a['queue_len']} requests waiting ({a['queue_overdue']} overdue), {a['late_new']} late; "
-            f"B trains {_r(b['rate'])} batches/s; C does {_r(c['work_core_ms'])} core-ms of work; "
+            f"{a['queue_len']} requests waiting ({a['queue_overdue']} overdue), {a['late_new']} late, "
+            f"using {_r(a['cpu_cores'])} CPU cores; B trains {_r(b['rate'])} batches/s using "
+            f"{_r(b['cpu_cores'])} CPU cores; C does {_r(c['work_core_ms'])} core-ms of work using "
+            f"{_r(c['cpu_cores'])} CPU cores; "
             f"busy CPUs: {','.join(map(str, busy)) or 'none'}; GPU temperatures "
             f"{', '.join(str(_r(x)) for x in tel['gpu_temp'])} C.")
 
