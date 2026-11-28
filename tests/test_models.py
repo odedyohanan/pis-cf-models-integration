@@ -14,12 +14,18 @@ class FakeBackend:
         return {"answers": {"q": {"type": "noul", "noul": 0.7}}, "usage": {"input_tokens": 10}}
 
 
+class _NoThrottle:
+    def after_call(self, wall_s):
+        pass
+
+
+NOOP = _NoThrottle()
 Q = {"q": {"type": "noul", "instructions": "Is it on fire?"}}
 
 
 def test_cache_hit_skips_backend(tmp_path):
     fake = FakeBackend()
-    clef = Clef(cache=Cache(tmp_path), backend=fake)
+    clef = Clef(cache=Cache(tmp_path), backend=fake, throttle=NOOP)
     first = clef.ask("state", Q)
     second = clef.ask("state", Q)
     assert fake.calls == 1
@@ -40,7 +46,7 @@ def test_key_includes_revision():
 
 def test_error_is_recorded_not_raised(tmp_path):
     fake = FakeBackend(fail=True)
-    clairic = Clairic(cache=Cache(tmp_path), backend=fake)
+    clairic = Clairic(cache=Cache(tmp_path), backend=fake, throttle=NOOP)
     r = clairic.extract("state", {"x": {"type": "number"}})
     assert r["answers"] == {}
     assert "boom" in r["_meta"]["error"]
@@ -50,7 +56,7 @@ def test_error_is_recorded_not_raised(tmp_path):
 
 def test_forget_errors_allows_retry(tmp_path):
     fake = FakeBackend(fail=True)
-    clairic = Clairic(cache=Cache(tmp_path), backend=fake)
+    clairic = Clairic(cache=Cache(tmp_path), backend=fake, throttle=NOOP)
     clairic.extract("s", {"x": {"type": "number"}})
     clairic.forget_errors(clairic.request("s", {"x": {"type": "number"}}))
     clairic.extract("s", {"x": {"type": "number"}})
@@ -58,6 +64,6 @@ def test_forget_errors_allows_retry(tmp_path):
 
 
 def test_meta_has_wall_time(tmp_path):
-    r = Clef(cache=Cache(tmp_path), backend=FakeBackend()).ask("s", Q)
+    r = Clef(cache=Cache(tmp_path), backend=FakeBackend(), throttle=NOOP).ask("s", Q)
     assert r["_meta"]["wall_s"] >= 0
     assert r["_meta"]["usage"] == {"input_tokens": 10}
