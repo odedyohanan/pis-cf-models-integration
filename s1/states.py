@@ -215,6 +215,7 @@ class BankConfig:
     degraded_per_seed: int = 2          # one from the 20 windows before an onset when there is one
     normal_s: float = 60.0
     degraded_s: float = 300.0
+    pre_onset_only: bool = False        # degraded: keep only states from the 20 windows before an onset
 
 
 def _pick_normal(n_windows: int, cfg: BankConfig, seed: int) -> list[int]:
@@ -228,6 +229,9 @@ def _pick_degraded(onsets: list[int], n_windows: int, cfg: BankConfig, seed: int
     lo, hi = cfg.history - 1, n_windows - 1 - cfg.h
     rng = np.random.default_rng(seed)
     pre = sorted({t for o in onsets for t in range(o - 20, o) if lo <= t <= hi})
+    if cfg.pre_onset_only:
+        return sorted(int(x) for x in rng.choice(pre, size=min(cfg.degraded_per_seed, len(pre)), replace=False)) \
+            if pre else []
     picks = set()
     if pre:
         picks.update(int(x) for x in rng.choice(pre, size=min(cfg.degraded_per_seed // 2 or 1, len(pre)),

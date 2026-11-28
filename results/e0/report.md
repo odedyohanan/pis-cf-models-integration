@@ -177,7 +177,10 @@ estimates and forecasts (its typed heads) instead, or give it the numbers alread
     wrong one: 61/77 against 76/77 with JSON;
   - window times were rounded to 3 digits, so 206.0 s and 206.5 s both appeared as "206 s".
   
-  Both are fixed (with tests) after this run. These E0 numbers are from the old renderers.
+  - found later (before E1): policies were described wrongly. An empty CPU list means "any CPU" but was
+    shown as "CPUs none". No E0 question was about policies, so these results are not affected.
+
+  All three are fixed (with tests). These E0 numbers are from the old renderers.
 - **Clairic's arithmetic** is weak, as Cloudflare itself says. Adding three numbers was right only 34-47 %
   of the time, and confidence did not warn about it.
 
