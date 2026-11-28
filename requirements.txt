@@ -7,3 +7,4 @@ scikit-learn
 mlx
 huggingface_hub
 pytest
+ortools==9.15.6755  # sched.controllers imports the CP-SAT teacher at module load
