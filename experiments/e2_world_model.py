@@ -2,6 +2,7 @@
 
 Parts:
   offline   ask Clairic for 16 estimates per (state, candidate) plus one action-blind call per state (cached)
+  summary   metrics for the report -> results/raw/e2/summary.json
   analyze   compare with the simulator branches, the GRU and persistence -> results/raw/e2/analysis.json
 
 States: a fixed subset of the state bank (default 60 normal + 40 degraded, chosen by a seeded rule that keeps
@@ -98,11 +99,80 @@ def part_analyze(args) -> None:
     print(f"{len(rows)} (state, candidate) rows")
 
 
+def _err(pred, truth, metric: str) -> np.ndarray:
+    """Absolute error; for log-scale metrics in log10 units (0.3 = a factor of 2)."""
+    lo, scale = TARGETS[metric][2], TARGETS[metric][4]
+    pred, truth = np.asarray(pred, float), np.asarray(truth, float)
+    if scale == "log":
+        pred, truth = np.log10(np.maximum(pred, lo)), np.log10(np.maximum(truth, lo))
+    return np.abs(pred - truth)
+
+
+def part_summary(_args) -> None:
+    """Numbers for the E2 report (reads analysis.json only)  -> results/raw/e2/summary.json"""
+    from s1.metrics import bootstrap_ci, would_be_cost
+    rows = [r for r in json.loads((OUT / "analysis.json").read_text()) if not r["error"]]
+    out: dict = {"rows": len(rows), "states": len({r["sid"] for r in rows}), "steps": list(STEPS), "metrics": {}}
+    for m in TARGETS:
+        res = {}
+        for kind in ("normal", "degraded", "all"):
+            sub = [r for r in rows if kind == "all" or r["kind"] == kind]
+            if not sub:
+                continue
+            d = {"n": len(sub), "by_step": []}
+            for i, st in enumerate(STEPS):
+                truth = [r[m]["truth_mean"][i] for r in sub]
+                e = {"step": st}
+                preds = {"clairic": [r[m]["median"][i] for r in sub], "persist": [r[m]["persist"] for r in sub]}
+                if all(r[m]["blind_median"] is not None for r in sub):
+                    preds["clairic_blind"] = [r[m]["blind_median"][i] for r in sub]
+                if all(r[m]["gru"] is not None for r in sub):
+                    preds["gru"] = [r[m]["gru"][i] for r in sub]
+                for name, pr in preds.items():
+                    err = _err(pr, truth, m)
+                    ok = np.isfinite(err)
+                    mean, lo, hi = bootstrap_ci(err[ok])
+                    e[name] = {"mae": mean, "lo": lo, "hi": hi, "missing": int((~ok).sum())}
+                samples = [(r[m]["p10"][i], r[m]["p90"][i], r[m]["truth_samples"]) for r in sub]
+                inside = [np.mean([(a <= x[i] <= b) for x in ts]) for a, b, ts in samples if a == a and b == b]
+                e["coverage_p10_p90"] = float(np.mean(inside)) if inside else float("nan")
+                d["by_step"].append(e)
+            # does the forecast follow the action? per state, rank the candidates at 1.5 s
+            corr, spread_model, spread_truth = [], [], []
+            for sid in sorted({r["sid"] for r in sub}):
+                rs = [r for r in sub if r["sid"] == sid]
+                if len(rs) < 3:
+                    continue
+                t = np.array([r[m]["truth_mean"][1] for r in rs])
+                p = np.array([r[m]["median"][1] for r in rs])
+                spread_truth.append(float(np.ptp(_err(t, np.full(len(t), t.min()), m))))
+                spread_model.append(float(np.ptp(_err(p, np.full(len(p), np.nanmin(p)), m))) if np.isfinite(p).all()
+                                    else np.nan)
+                c = _spearman(p, t)
+                if c == c:
+                    corr.append(c)
+            d["action_rank_corr_step3"] = {"mean": float(np.mean(corr)) if corr else float("nan"),
+                                           "states": len(corr)}
+            d["candidate_spread_step3"] = {"truth": float(np.nanmean(spread_truth)) if spread_truth else None,
+                                           "clairic": float(np.nanmean(spread_model)) if spread_model else None}
+            res[kind] = d
+        out["metrics"][m] = res
+    secs = np.array([r["wall_s"] for r in rows])
+    toks = np.array([r["tokens"] for r in rows], float)
+    out["latency"] = {"call_p50_s": float(np.median(secs)), "call_p95_s": float(np.percentile(secs, 95)),
+                      "tokens_mean": float(toks.mean()), "passes_mean": float(np.mean([r["passes"] or 1 for r in rows])),
+                      "would_be_cost_all_usd_promo": would_be_cost(int(toks.sum()), 0.10),
+                      "would_be_cost_all_usd_list": would_be_cost(int(toks.sum()), 0.24),
+                      "would_be_cost_per_call_usd_list": would_be_cost(int(toks.mean()), 0.24)}
+    (OUT / "summary.json").write_text(json.dumps(out, indent=1))
+    print(json.dumps(out, indent=1))
+
+
 def _never(request):
     raise RuntimeError("cache-only")
 
 
-PARTS = {"offline": part_offline, "analyze": part_analyze}
+PARTS = {"offline": part_offline, "analyze": part_analyze, "summary": part_summary}
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
