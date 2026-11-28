@@ -61,13 +61,14 @@ def test_diff_no_change():
 def test_diff_cpu_move():
     cur = pol(a_cpus=(0, 1, 2), b_cpus=(3, 4, 5, 6, 7))
     new = pol(a_cpus=(0, 1, 2, 3), b_cpus=(4, 5, 6, 7))
-    assert "move CPU 3 from B to A" in render_diff(cur, new)
+    out = render_diff(cur, new)
+    assert "A CPUs 0,1,2 -> 0,1,2,3" in out and "B CPUs 3,4,5,6,7 -> 4,5,6,7" in out
 
 
 def test_diff_share_and_gpu():
     out = render_diff(pol(), pol(a_share=55, gpus_b=(1,)))
     assert "A share 40 -> 55" in out
-    assert "GPU 0" in out
+    assert "B GPUs 0,1 -> 1" in out
 
 
 def test_policy_in_words():
@@ -97,3 +98,9 @@ def test_window_times_keep_half_seconds():
     h = [(tel(t=206.0), pol()), (tel(t=206.5), pol())]
     assert "At t=206.0 s" in render_words(h, KNOWN) and "At t=206.5 s" in render_words(h, KNOWN)
     assert '"t_s":206.5' in render_json(h, KNOWN)
+
+
+def test_empty_cpu_list_means_any():
+    p = pol(a_cpus=())
+    assert "A: CPUs any" in render_policy(p)
+    assert "A CPUs any -> 0,1,2,3" in render_diff(p, pol())

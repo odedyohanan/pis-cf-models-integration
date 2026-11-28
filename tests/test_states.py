@@ -99,3 +99,11 @@ def test_resume_skips_done_shards(bank, monkeypatch):
     make_bank(root, [1100], [3104], TINY, log=lambda m: None)
     assert calls == []
     assert [s.sid for s in load_states(root)] == [s.sid for s in states]
+
+
+def test_pre_onset_only_picks_only_before_onsets():
+    from s1.states import BankConfig, _pick_degraded
+    cfg = BankConfig(pre_onset_only=True, degraded_per_seed=2)
+    picks = _pick_degraded([100], 600, cfg, seed=1)
+    assert len(picks) == 2 and all(80 <= t < 100 for t in picks)
+    assert _pick_degraded([], 600, cfg, seed=1) == []
