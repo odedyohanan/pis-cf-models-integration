@@ -31,7 +31,7 @@ def _r(x: float, digits: int = 3) -> float | int:
 def _window(tel: dict) -> dict:
     a, b, c = tel["a"], tel["b"], tel["c"]
     return {
-        "t_s": _r(tel["t"]),
+        "t_s": round(float(tel["t"]), 1),
         "A": {"rate_per_s": _r(a["rate"]), "p50_ms": _r(a["p50_ms"]),
               "p99_ms": _r(a["p99_ms"]) if a.get("p99_valid", True) else None,
               "late_new": a["late_new"], "queue_len": a["queue_len"], "queue_overdue": a["queue_overdue"],
@@ -109,11 +109,13 @@ def _window_words(tel: dict) -> str:
     p99 = f"{_r(a['p99_ms'])} ms" if a.get("p99_valid", True) else "unknown (no completions)"
     over = " (ABOVE the SLO)" if a.get("p99_valid", True) and a["p99_ms"] > SLO_P99_MS else ""
     busy = [i for i, u in enumerate(tel["cpu_util"]) if u >= 0.95]
-    return (f"At t={_r(tel['t'])} s: A gets {_r(a['rate'])} requests/s, p99 latency {p99}{over}, "
-            f"{a['queue_len']} requests waiting ({a['queue_overdue']} overdue), {a['late_new']} late; "
-            f"B trains {_r(b['rate'])} batches/s; C does {_r(c['work_core_ms'])} core-ms of work; "
-            f"busy CPUs: {','.join(map(str, busy)) or 'none'}; GPU temperatures "
-            f"{', '.join(str(_r(x)) for x in tel['gpu_temp'])} C.")
+    return (f"At t={round(float(tel['t']), 1)} s: A gets {_r(a['rate'])} requests/s, p99 latency {p99}{over}, "
+            f"{a['queue_len']} requests waiting ({a['queue_overdue']} overdue), {a['late_new']} late, "
+            f"using {_r(a['cpu_cores'])} CPU cores; B trains {_r(b['rate'])} batches/s using "
+            f"{_r(b['cpu_cores'])} CPU cores; C does {_r(c['work_core_ms'])} core-ms of work using "
+            f"{_r(c['cpu_cores'])} CPU cores; "
+            f"busy CPUs: {','.join(map(str, busy)) or 'none'}; "
+            + ", ".join(f"GPU {i} at {_r(x)} C" for i, x in enumerate(tel["gpu_temp"])) + ".")
 
 
 def render_words(history: list[tuple[dict, dict]], known: dict, max_chars: int = 6000) -> str:
@@ -155,3 +157,10 @@ def render_diff(current: dict, candidate: dict) -> str:
 
 
 RENDERERS = {"json": render_json, "words": render_words}
+
+
+def chosen() -> str:
+    """The renderer E0 picked (results/e0/choice.json); 'words' if E0 has not been run."""
+    import pathlib
+    f = pathlib.Path("results/e0/choice.json")
+    return json.loads(f.read_text())["renderer"] if f.is_file() else "words"

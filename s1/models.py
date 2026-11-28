@@ -42,7 +42,12 @@ def model_dir(variant: str) -> Path:
 
 
 def local_backend(variant: str) -> Backend:
-    """Load the model once and return a function `request -> response`."""
+    """Load the model once and return a function `request -> response`.
+
+    Memory is capped first (see `s1.gpu_guard`); load one model per process when possible.
+    """
+    from s1.gpu_guard import MEMORY_GB, apply_memory_limits
+    apply_memory_limits()
     path = model_dir(variant)
     sys.path.insert(0, str(path))
     if variant.startswith("clef"):
@@ -50,7 +55,7 @@ def local_backend(variant: str) -> Backend:
         model = clef_mlx.load(path, backend="lm")  # text only; we never send images
         return model.systemone
     import clairic_mlx
-    model = clairic_mlx.load(path)
+    model = clairic_mlx.load(path, memory_limit_gb=MEMORY_GB)
     return lambda request: clairic_mlx.systemone(model, request)
 
 
@@ -62,11 +67,20 @@ def peak_memory_gb() -> float:
 class _Model:
     variant: str
 
-    def __init__(self, variant: str, cache: Cache | None = None, backend: Backend | None = None):
+    def __init__(self, variant: str, cache: Cache | None = None, backend: Backend | None = None,
+                 throttle=None):
         self.variant = variant
         self.revision = MODEL_REVISIONS.get(variant, "test")
         self.cache = cache if cache is not None else Cache(CACHE_ROOT / variant)
         self._backend = backend
+        if throttle is None:  # always throttled unless a caller passes its own (tests pass a no-op)
+            from s1.gpu_guard import Throttle
+            throttle = Throttle()
+        self.throttle = throttle
+
+    def cached(self, request: dict) -> dict | None:
+        """The cached response for a request, or None; never calls the model."""
+        return self.cache.get(request_key(self.variant, self.revision, request))
 
     @property
     def backend(self) -> Backend:
@@ -90,6 +104,8 @@ class _Model:
         response["_meta"] = {"wall_s": time.perf_counter() - t0, "cached": False, "error": error,
                              "usage": response.get("usage", {}), "key": key}
         self.cache.put(key, response)
+        if self.throttle is not None:
+            self.throttle.after_call(response["_meta"]["wall_s"])
         return response
 
     def forget_errors(self, request: dict) -> None:
@@ -101,8 +117,9 @@ class _Model:
 
 
 class Clef(_Model):
-    def __init__(self, variant: str = "clef-flash-4bit", cache: Cache | None = None, backend: Backend | None = None):
-        super().__init__(variant, cache, backend)
+    def __init__(self, variant: str = "clef-flash-4bit", cache: Cache | None = None, backend: Backend | None = None,
+                 throttle=None):
+        super().__init__(variant, cache, backend, throttle)
 
     def request(self, state: str, questions: dict) -> dict:
         return {"model": PUBLIC_NAMES.get(self.variant, self.variant), "state": state, "questions": questions}
@@ -113,8 +130,8 @@ class Clef(_Model):
 
 class Clairic(_Model):
     def __init__(self, variant: str = "clairic-flash-4bit", cache: Cache | None = None,
-                 backend: Backend | None = None):
-        super().__init__(variant, cache, backend)
+                 backend: Backend | None = None, throttle=None):
+        super().__init__(variant, cache, backend, throttle)
 
     def request(self, state: str, fields: dict, options: dict | None = None) -> dict:
         req: dict[str, Any] = {"state": state, "fields": fields}

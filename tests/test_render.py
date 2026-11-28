@@ -86,3 +86,14 @@ def test_budget_truncates_oldest_first():
 def test_no_absolute_paths_in_output():
     for fn in RENDERERS.values():
         assert HOME not in fn(history(), KNOWN)
+
+
+def test_words_name_each_gpu():
+    out = render_words(history(1), KNOWN)
+    assert "GPU 0 at 54.2 C" in out and "GPU 1 at 52.3 C" in out
+
+
+def test_window_times_keep_half_seconds():
+    h = [(tel(t=206.0), pol()), (tel(t=206.5), pol())]
+    assert "At t=206.0 s" in render_words(h, KNOWN) and "At t=206.5 s" in render_words(h, KNOWN)
+    assert '"t_s":206.5' in render_json(h, KNOWN)
