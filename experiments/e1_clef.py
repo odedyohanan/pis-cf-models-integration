@@ -3,6 +3,7 @@
 Parts:
   offline   ask Clef about every state of the state bank (cached, resumable)   -> answers in the cache
   analyze   join answers with the truth and baselines                         -> results/raw/e1/offline.json
+  summary   metrics for the report                                     -> results/raw/e1/summary.json
   loop      Clef chooses the policy every window on the closed-loop scenarios -> results/raw/closed_loop/clef.json
 
 Per state, up to three Clef calls (one model, one process; the GPU throttle applies):
@@ -16,6 +17,7 @@ import argparse
 import json
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -102,6 +104,79 @@ def part_analyze(args) -> None:
     print(f"{len(rows)} states analysed")
 
 
+def _auc_ci(score, y, n: int = 1000) -> tuple[float, float, float]:
+    from s1.metrics import roc_auc
+    score, y = np.asarray(score, float), np.asarray(y, bool)
+    rng = np.random.default_rng(0)
+    boots = [roc_auc(score[i], y[i]) for i in (rng.integers(0, len(y), len(y)) for _ in range(n))]
+    boots = [b for b in boots if b == b]
+    return roc_auc(score, y), float(np.percentile(boots, 2.5)), float(np.percentile(boots, 97.5))
+
+
+def part_summary(_args) -> None:
+    """Numbers for the E1 report (reads offline.json only)  -> results/raw/e1/summary.json"""
+    from s1.metrics import bootstrap_ci, brier, recall_at_fa, would_be_cost
+    rows = json.loads((OUT / "offline.json").read_text())
+    out: dict = {"n": len(rows)}
+
+    def detect(name, sub, target, scores):
+        y = np.array([r[target] for r in sub], bool)
+        res = {"n": len(sub), "positives": int(y.sum()), "scores": {}}
+        for sname, f in scores.items():
+            x = np.array([f(r) for r in sub], float)
+            auc, lo, hi = _auc_ci(x, y)
+            d = {"auc": auc, "auc_lo": lo, "auc_hi": hi, "recall_at_fa10": recall_at_fa(x, y, 0.1)}
+            if sname.startswith("clef"):
+                d["brier"] = brier(x, y)
+                d["brier_base_rate"] = brier(np.full(len(y), y.mean()), y)
+            res["scores"][sname] = d
+        out[name] = res
+
+    rules = {"rule_p99": lambda r: r["rule_p99"], "rule_queue_growth": lambda r: r["rule_queue_growth"]}
+    detect("e1a_trouble_now", rows, "problem_now",
+           {"clef_p_trouble_now": lambda r: r["p_trouble_now"], "clef_severity": lambda r: r["severity"], **rules})
+    calm = [r for r in rows if not r["problem_now"]]
+    detect("e1a_incident_soon_calm", calm, "onset_within_h",
+           {"clef_p_incident_soon": lambda r: r["p_incident_soon"], "clef_severity": lambda r: r["severity"], **rules})
+    normal = [r for r in rows if r["kind"] == "normal"]
+    detect("e1b_future_normal", normal, "trouble_future_truth",
+           {"clef_plain": lambda r: r["p_future_plain"], "clef_with_gru": lambda r: r["p_future_gru"],
+            "clef_with_true": lambda r: r["p_future_true"], **rules})
+    detect("e1b_future_all", rows, "trouble_future_truth",
+           {"clef_plain": lambda r: r["p_future_plain"], "clef_with_true": lambda r: r["p_future_true"], **rules})
+
+    def choose(kind):
+        sub = [r for r in rows if r["kind"] == kind and r["clef_choice"] is not None]
+        pickers = {"clef": lambda r: r["clef_choice"], "r6": lambda r: 0,
+                   "keep_current": lambda r: len(r["scores"]) - 1, "oracle": lambda r: r["best"]}
+        if kind == "normal":
+            pickers["step_a"] = lambda r: r["step_a_choice"]
+        res = {"n": len(sub), "pickers": {}}
+        for name, f in {**pickers, "random": None}.items():
+            if f is None:
+                reg = [float(np.mean([max(r["scores"]) - x for x in r["scores"]])) for r in sub]
+                t1 = [float(np.mean([x >= max(r["scores"]) for x in r["scores"]])) for r in sub]
+            else:
+                reg = [max(r["scores"]) - r["scores"][f(r)] for r in sub]
+                t1 = [r["scores"][f(r)] >= max(r["scores"]) for r in sub]
+            m, lo, hi = bootstrap_ci(reg)
+            res["pickers"][name] = {"regret": m, "regret_lo": lo, "regret_hi": hi, "top1": float(np.mean(t1))}
+        res["clef_pick_counts"] = dict(Counter(r["cand_source"][r["clef_choice"]] for r in sub))
+        res["same_as_keep_share"] = float(np.mean([r["scores"][0] == r["scores"][-1] for r in sub]))
+        res["clef_max_prob_mean"] = float(np.mean([max(r["clef_probs"]) for r in sub]))
+        return res
+
+    out["e1c_normal"], out["e1c_degraded"] = choose("normal"), choose("degraded")
+    secs = np.array([r["clef_s"] for r in rows])
+    toks = np.array([r["clef_tokens"] for r in rows])
+    out["latency"] = {"main_call_p50_s": float(np.median(secs)), "main_call_p95_s": float(np.percentile(secs, 95)),
+                      "tokens_mean": float(toks.mean()), "tokens_p95": float(np.percentile(toks, 95)),
+                      "would_be_cost_main_calls_usd": would_be_cost(int(toks.sum())),
+                      "would_be_cost_per_decision_usd": would_be_cost(int(toks.mean()))}
+    (OUT / "summary.json").write_text(json.dumps(out, indent=1))
+    print(json.dumps(out, indent=1))
+
+
 def _metric(name: str) -> int:
     from s1.states import METRICS
     return METRICS.index(name)
@@ -131,7 +206,7 @@ def part_loop(args) -> None:
               f"{time.time() - t0:.0f}s", flush=True)
 
 
-PARTS = {"offline": part_offline, "analyze": part_analyze, "loop": part_loop}
+PARTS = {"offline": part_offline, "analyze": part_analyze, "summary": part_summary, "loop": part_loop}
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
