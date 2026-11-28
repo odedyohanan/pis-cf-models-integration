@@ -4,7 +4,17 @@ torch
 pandas
 pyarrow
 scikit-learn
-mlx
-huggingface_hub
+# local model runtimes (versions required by the MLX ports of Clef and Clairic)
+mlx==0.32.4
+mlx-lm==0.32.2
+mlx-vlm==0.8.0
+transformers==5.23.0
+xgrammar==0.2.1
+pydantic>=2.13.4,<3
+jsonschema>=4.26.0,<5
+pillow>=12.2.0
+opencv-python-headless>=4.13.0.92
+pypdfium2>=5.14.0
+huggingface-hub==2.4.0
 pytest
 ortools==9.15.6755  # sched.controllers imports the CP-SAT teacher at module load
