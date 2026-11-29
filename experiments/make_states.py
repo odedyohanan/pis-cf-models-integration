@@ -33,10 +33,13 @@ def main() -> None:
     ap.add_argument("--h", type=int, default=BankConfig.h)
     ap.add_argument("--normal-per-seed", type=int, default=BankConfig.normal_per_seed)
     ap.add_argument("--degraded-per-seed", type=int, default=BankConfig.degraded_per_seed)
+    ap.add_argument("--pre-onset-only", action="store_true",
+                    help="new degraded shards keep only states from the 20 windows before an incident onset")
     ap.add_argument("--out", default=str(BANK_DIR))
     ap.add_argument("--summary", default="results/states/summary.md")
     a = ap.parse_args()
-    cfg = BankConfig(b=a.b, h=a.h, normal_per_seed=a.normal_per_seed, degraded_per_seed=a.degraded_per_seed)
+    cfg = BankConfig(b=a.b, h=a.h, normal_per_seed=a.normal_per_seed, degraded_per_seed=a.degraded_per_seed,
+                     pre_onset_only=a.pre_onset_only)
     t0 = time.time()
     make_bank(Path(a.out), _range(a.normal), _range(a.degraded), cfg, log=lambda m: print(m, flush=True))
     states = load_states(Path(a.out))
