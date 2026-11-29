@@ -34,13 +34,13 @@ final.
 | E2 Clairic as world model | Can it predict the next 10 s for a given policy? | Mostly "nothing changes". The GRU trained on the simulator is about 30% more accurate. The policy barely changes Clairic's forecast. | [e2](results/e2/report.md) |
 | E3 scenario tree | Choose using Clairic's p10 / median / p90 as scenarios? | Ties with R6 (regret 0.83 against 0.93, CIs overlap); it mostly picks R6's choice. | [e3](results/e3/report.md) |
 | E4 features | Do model answers help small classical models? | Not much: AUC 0.85 with them, 0.82 without, within noise. But they make readable trees. | [e4](results/e4/report.md) |
-| E5 closed loop | Let the models run the scheduler every 2 s | Clef alone: worse (too careful). **Clairic predicts + Clef judges: at or above R6 at the same rate on all 3 seeds**, but below R6 deciding every 0.5 s. A decision takes about 1 min, against R6's 3 ms. | [e5](results/e5/report.md) |
+| E5 closed loop | Let the models run the scheduler every 2 s | Clef alone: worse (too careful). Clairic predicts + Clef judges: at or above R6 at the same rate on 3 easy seeds, but **16% below it on the hard seed**, where all model arms left CPUs idle. A decision takes about 1 min, against R6's 3 ms. | [e5](results/e5/report.md) |
 
 The main lessons:
 
 1. **They read the present very well, but they do not predict the future better than simple rules.**
 2. **They are most useful when they are combined.** Clairic gives the "what if", Clef weighs it against the
-   goal.
+   goal. Even combined, they did not beat R6, and under pressure they became too careful.
 3. **Their speed and cost make them tools for slow decisions or for explaining decisions**, not for a 0.5 s
    control loop.
 
