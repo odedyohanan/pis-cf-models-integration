@@ -104,4 +104,6 @@ From E0 and E1 (`results/e0/report.md`, `results/e1/report.md`):
 6. **Cost:** about 2,100 input tokens per decision, which would be about $0.0005 on Workers AI. Output tokens
    are free.
 
-E5 (Clef in the closed loop) is described in `results/e5/report.md`.
+7. **In the closed loop (E5) Clef alone is too careful.** It kept workload A safe but gave away 16-42% of
+   the value by leaving CPUs idle. With Clairic's forecasts in its options it did better, but still not better
+   than R6. Details: `results/e5/report.md`.
