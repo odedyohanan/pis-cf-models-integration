@@ -41,9 +41,8 @@ def factory(arm: str):
     return lambda spec: PipelineController(spec, clairic, clef=clef, mode="clef", every=EVERY)
 
 
-def summary(n_seeds: int) -> None:
-    """Table over the first N seeds, with each arm's difference to r6_every4 per seed (paired)."""
-    seeds = CLOSED_LOOP_SEEDS[:n_seeds]
+def summary(seeds: list[int]) -> None:
+    """Table over the given seeds, with each arm's difference to r6_every4 per seed (paired)."""
     rows = {}
     for arm in ("r6", "step_a") + ARMS:
         f = OUT / f"{arm}.json"
@@ -64,10 +63,14 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--arm", choices=ARMS)
     ap.add_argument("--seeds", type=int, default=3, help="first N closed-loop seeds")
+    ap.add_argument("--only", type=int, nargs="+", help="these closed-loop seeds instead of the first N")
     ap.add_argument("--summary", action="store_true", help="print the comparison table and exit")
     a = ap.parse_args()
+    seeds = a.only or list(CLOSED_LOOP_SEEDS[: a.seeds])
+    if a.only and not set(a.only) <= set(CLOSED_LOOP_SEEDS):
+        ap.error(f"--only must be closed-loop seeds {CLOSED_LOOP_SEEDS[0]}-{CLOSED_LOOP_SEEDS[-1]}")
     if a.summary:
-        summary(a.seeds)
+        summary(seeds)
         return
     if a.arm is None:
         ap.error("--arm is required (or use --summary)")
@@ -75,7 +78,7 @@ def main() -> None:
     done = json.loads(out.read_text()) if out.is_file() else []
     have = {r["seed"] for r in done}
     make = factory(a.arm)
-    for seed in CLOSED_LOOP_SEEDS[: a.seeds]:
+    for seed in seeds:
         if seed in have:
             continue
         t0 = time.time()
