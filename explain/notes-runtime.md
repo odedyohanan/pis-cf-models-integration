@@ -1,4 +1,4 @@
-# Notes: how the local model runtimes work (draft)
+# Notes: how the local model runtimes work
 
 Written while reading the MLX runtime code of the two models, before running them. These notes feed the
 explainers (`system-one.md`, `clef.md`, `clairic.md`); E0 checks them with measurements.
