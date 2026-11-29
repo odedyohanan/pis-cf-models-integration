@@ -69,8 +69,9 @@ enum), and a lot when every field re-reads the input (number fields).
    "the newest value stays" (E1, E2). A small GRU trained on our simulator predicts better (E2).
 3. **The question changes the cost more than the model does.** A schema of 16 fields was more than half of
    Clairic's input in E2. Shorter instructions, or reusing the cached state, would make it about 2× faster.
-4. **Together they are better than alone.** Clef alone was too careful in the closed loop. With Clairic's
-   forecasts written into its options, it matched or beat R6 at the same decision rate (E5).
+4. **Together they are better than alone, but not better than R6.** Clef alone was too careful in the closed
+   loop. With Clairic's forecasts written into its options, it matched R6 at the same decision rate on calm
+   scenarios, and lost 16% on a hard one, where all model arms left CPUs idle to protect workload A (E5).
 5. **They are slow tools.** A decision takes seconds to a minute locally, against R6's 3 ms. They fit slow
    decisions, explanations and audits better than a 0.5 s control loop.
 
