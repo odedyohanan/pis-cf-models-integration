@@ -84,13 +84,17 @@ def render_json(history: list[tuple[dict, dict]], known: dict, max_chars: int = 
     return head_txt + ",".join(kept) + "]}"
 
 
+def _cpu_list(cpus: list[int]) -> str:
+    """An empty preferred-CPU list means the workload may run on any CPU."""
+    return ",".join(str(c) for c in sorted(cpus)) if cpus else "any"
+
+
 def render_policy(policy: dict) -> str:
     w = policy["workloads"]
     parts = []
     for k in WORKLOADS:
-        cpus = ",".join(str(c) for c in w[k]["preferred_cpus"]) or "none"
         gpus = ",".join(str(g) for g in w[k]["gpus"]) or "none"
-        parts.append(f"{k}: CPUs {cpus}, share {w[k]['cpu_share']}, GPUs {gpus}")
+        parts.append(f"{k}: CPUs {_cpu_list(w[k]['preferred_cpus'])}, share {w[k]['cpu_share']}, GPUs {gpus}")
     return "; ".join(parts)
 
 
@@ -135,24 +139,18 @@ def render_words(history: list[tuple[dict, dict]], known: dict, max_chars: int =
 
 
 def render_diff(current: dict, candidate: dict) -> str:
-    """How a candidate policy differs from the current one, in short words."""
+    """How a candidate policy differs from the current one, per workload, in short words."""
     cw, nw = current["workloads"], candidate["workloads"]
-    owner_now = {c: k for k in WORKLOADS for c in cw[k]["preferred_cpus"]}
-    owner_new = {c: k for k in WORKLOADS for c in nw[k]["preferred_cpus"]}
     changes = []
-    for cpu in sorted(set(owner_now) | set(owner_new)):
-        a, b = owner_now.get(cpu, "nobody"), owner_new.get(cpu, "nobody")
-        if a != b:
-            changes.append(f"move CPU {cpu} from {a} to {b}")
     for k in WORKLOADS:
+        a, b = sorted(cw[k]["preferred_cpus"]), sorted(nw[k]["preferred_cpus"])
+        if a != b:
+            changes.append(f"{k} CPUs {_cpu_list(a)} -> {_cpu_list(b)}")
         if cw[k]["cpu_share"] != nw[k]["cpu_share"]:
             changes.append(f"{k} share {cw[k]['cpu_share']} -> {nw[k]['cpu_share']}")
-    gpu_now = {g: k for k in WORKLOADS for g in cw[k]["gpus"]}
-    gpu_new = {g: k for k in WORKLOADS for g in nw[k]["gpus"]}
-    for g in sorted(set(gpu_now) | set(gpu_new)):
-        a, b = gpu_now.get(g, "nobody"), gpu_new.get(g, "nobody")
-        if a != b:
-            changes.append(f"GPU {g} from {a} to {b}")
+        ga, gb = sorted(cw[k]["gpus"]), sorted(nw[k]["gpus"])
+        if ga != gb:
+            changes.append(f"{k} GPUs {','.join(map(str, ga)) or 'none'} -> {','.join(map(str, gb)) or 'none'}")
     return "; ".join(changes) if changes else "no change"
 
 
