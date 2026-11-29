@@ -1,6 +1,6 @@
-# System One models, decision models, extraction models (draft)
+# System One models, decision models, extraction models
 
-This draft is updated as experiments finish. Numbers come from `results/`.
+Numbers come from the experiment reports in `results/`.
 
 ## The idea in one paragraph
 
@@ -47,3 +47,30 @@ read input once ──────────┼─► forecast = 20 estimates,
 
 Measured in E0: time follows the number of input tokens (about 3.6 ms per token on the M3 Pro). Output
 is 0 tokens (Clef, estimates) or a few tokens (Clairic numbers), so writing is almost free.
+
+## Where the time goes, measured
+
+| request | input tokens | passes | output tokens | time on the M3 Pro |
+|---|---|---|---|---|
+| Clef, 6 questions incl. a 5-option choice (E1) | about 2,100 | 1 | 0 | 7.7 s |
+| Clairic, 16 estimates (E2) | about 3,190 | 1 | 0 | 12.1 s |
+| Clairic, 3 estimates + 1 enum (E4) | about 2,940 | 4-5 (the enum label is written) | a few | 11.5 s |
+| Clairic, 5 number fields (E0) | 5 × the input | 5 (each field re-reads) | 2-5 per field | about 5 × one field |
+
+The rule of thumb: **pay for reading, not for answering**. Estimates, `noul`, `choice` and `score` answers
+come out of the reading pass. Written values cost little when they continue from the cached input (the
+enum), and a lot when every field re-reads the input (number fields).
+
+## What we learned across the experiments
+
+1. **Reading is excellent.** Both models read our telemetry text correctly (E0, and E1's "trouble now"
+   AUC 1.00).
+2. **Predicting is the weak part.** Clef's "incident soon" and Clairic's forecasts are about as good as
+   "the newest value stays" (E1, E2). A small GRU trained on our simulator predicts better (E2).
+3. **The question changes the cost more than the model does.** A schema of 16 fields was more than half of
+   Clairic's input in E2. Shorter instructions, or reusing the cached state, would make it about 2× faster.
+4. **Together they are better than alone.** Clef alone was too careful in the closed loop. With Clairic's
+   forecasts written into its options, it matched or beat R6 at the same decision rate (E5).
+5. **They are slow tools.** A decision takes seconds to a minute locally, against R6's 3 ms. They fit slow
+   decisions, explanations and audits better than a 0.5 s control loop.
+
