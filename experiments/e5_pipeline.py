@@ -6,6 +6,7 @@ Arms (`--arm`):
   clairic_rule       Clairic forecasts + the E3 tree rule ("expected"), no Clef        (E3 closed loop)
   clairic_clef       Clairic forecasts + Clef chooses                                   (E5 pipeline)
 Output: results/raw/closed_loop/<arm>.json (one row per scenario; resumable per scenario).
+`--summary` prints the comparison table (no simulation).
 R6 and Step A deciding every window are in r6.json / step_a.json (from `python -m s1.closed_loop`).
 """
 from __future__ import annotations
@@ -40,11 +41,36 @@ def factory(arm: str):
     return lambda spec: PipelineController(spec, clairic, clef=clef, mode="clef", every=EVERY)
 
 
+def summary(n_seeds: int) -> None:
+    """Table over the first N seeds, with each arm's difference to r6_every4 per seed (paired)."""
+    seeds = CLOSED_LOOP_SEEDS[:n_seeds]
+    rows = {}
+    for arm in ("r6", "step_a") + ARMS:
+        f = OUT / f"{arm}.json"
+        if f.is_file():
+            got = {r["seed"]: r for r in json.loads(f.read_text())}
+            if all(s in got for s in seeds):
+                rows[arm] = [got[s] for s in seeds]
+    ctrl = rows.get("r6_every4")
+    for arm, rs in rows.items():
+        v = [r["value_per_s"] for r in rs]
+        diff = [r["value_per_s"] - c["value_per_s"] for r, c in zip(rs, ctrl)] if ctrl else []
+        print(f"{arm:13s} value/s mean {sum(v) / len(v):7.0f}  SLO v2 mean {sum(r['slo_v2_pct'] for r in rs) / len(rs):4.2f}%  "
+              f"CPU util {sum(r['cpu_util_mean'] for r in rs) / len(rs):.2f}  vs r6_every4 per seed {[round(d) for d in diff]}  "
+              f"calls {sum(r['model_calls'] for r in rs)}  tokens {sum(r['input_tokens'] for r in rs)}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--arm", choices=ARMS, required=True)
+    ap.add_argument("--arm", choices=ARMS)
     ap.add_argument("--seeds", type=int, default=3, help="first N closed-loop seeds")
+    ap.add_argument("--summary", action="store_true", help="print the comparison table and exit")
     a = ap.parse_args()
+    if a.summary:
+        summary(a.seeds)
+        return
+    if a.arm is None:
+        ap.error("--arm is required (or use --summary)")
     out = OUT / f"{a.arm}.json"
     done = json.loads(out.read_text()) if out.is_file() else []
     have = {r["seed"] for r in done}
